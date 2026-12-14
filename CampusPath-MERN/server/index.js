@@ -22,7 +22,15 @@ const appBaseUrlValid=Boolean(parsedAppBaseUrl&&['http:','https:'].includes(pars
 const smtpCredentialsValid=Boolean(smtpUser)===Boolean(smtpPassword);
 const smtpConfigured=Boolean(smtpHost&&smtpFrom&&appBaseUrlValid&&Number.isInteger(smtpPort)&&smtpPort>0&&smtpPort<=65535&&smtpCredentialsValid);
 if(smtpConfigured&&process.env.NODE_ENV==='production'&&parsedAppBaseUrl.protocol!=='https:')throw Error('APP_BASE_URL must use HTTPS in production');
-const mailer=smtpConfigured?nodemailer.createTransport({host:smtpHost,port:smtpPort,secure:smtpPort===465,auth:smtpUser?{user:smtpUser,pass:smtpPassword}:undefined}):null;
+const mailer=smtpConfigured?nodemailer.createTransport({
+  host:smtpHost,
+  port:smtpPort,
+  secure:smtpPort===465,
+  auth:smtpUser?{user:smtpUser,pass:smtpPassword}:undefined,
+  connectionTimeout:15000,
+  greetingTimeout:15000,
+  socketTimeout:15000,
+}):null;
 const model=(name,fields)=>mongoose.model(name,new mongoose.Schema(fields,{timestamps:true}));
 const User=model('User',{name:String,email:{type:String,unique:true},password:String,role:String,approved:Boolean,department:String,cgpa:Number,year:Number,headline:{type:String,maxlength:160},bio:{type:String,maxlength:2000},location:{type:String,maxlength:100},skills:[{type:String,maxlength:40}],resumeName:String,resumeText:String,resumeUploadedAt:Date,atsScore:Number,atsDetails:{type:mongoose.Schema.Types.Mixed},passwordResetTokenHash:String,passwordResetExpiresAt:Date,passwordResetRequestedAt:Date,tokenVersion:{type:Number,default:0}});
 const Drive=model('Drive',{title:String,company:String,owner:mongoose.Schema.Types.ObjectId,description:String,deadline:Date,minCgpa:Number,department:String,questions:[{text:String,options:[String],answer:Number}],codingPrompt:String,mockInterviewEnabled:{type:Boolean,default:false},interviewQuestions:[String]});
