@@ -561,6 +561,25 @@ function App() {
     return matchesSearch && (applicationStatus === 'All' || application.status === applicationStatus);
   });
   const pendingCompanies = companies.filter((company) => !company.approved);
+  const adminMonthly = (stats.monthlyStudents || []).map((month) => ({
+    ...month,
+    label: new Date(`${month.month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short' }),
+    drives: 0,
+    applications: 0,
+  }));
+  const adminMonthIndexes = new Map(adminMonthly.map((month, index) => [month.month, index]));
+  const addMonthlyCounts = (records, field) => {
+    records.forEach((record) => {
+      const timestamp = new Date(record.createdAt || '');
+      if (Number.isNaN(timestamp.getTime())) return;
+      const index = adminMonthIndexes.get(timestamp.toISOString().slice(0, 7));
+      if (index !== undefined) adminMonthly[index][field] += 1;
+    });
+  };
+  if (user.role === 'ADMIN') {
+    addMonthlyCounts(drives, 'drives');
+    addMonthlyCounts(applications, 'applications');
+  }
   const navItems = navigation[user.role] || navigation.STUDENT;
   const activeItem = navItems.find((item) => (item.tab || item.name) === tab);
 
@@ -854,6 +873,7 @@ function App() {
                 <MetricCard label="Students placed" value={stats.selected} note="Confirmed selections" icon="✦" tone="green" />
                 <MetricCard label="Pending approvals" value={pendingCompanies.length} note="Employer accounts to review" icon="◷" tone="amber" />
               </div>
+              <AdminGrowthAnalytics months={adminMonthly} applications={applications} />
               <div className="dashboard-insights-grid">
                 <ApplicationPipeline applications={applications} role={user.role} onSelectStatus={(status) => { setTab('Applications'); setSearch(''); setApplicationStatus(status); }} />
                 <UpcomingDeadlines drives={drives} onViewAll={() => selectTab('Drives')} />
@@ -2159,6 +2179,110 @@ function DepartmentSummary({ departments, detailed = false }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function AdminGrowthAnalytics({ months, applications }) {
+  const totals = months.reduce((result, month) => ({
+    students: result.students + month.students,
+    drives: result.drives + month.drives,
+    applications: result.applications + month.applications,
+  }), { students: 0, drives: 0, applications: 0 });
+  const selectedApplications = applications.filter((application) => application.status === 'Selected').length;
+  const selectionRate = applications.length
+    ? Math.round((selectedApplications / applications.length) * 100)
+    : 0;
+  const chartSeries = [
+    { key: 'students', label: 'New students', color: '#4567da' },
+    { key: 'drives', label: 'New drives', color: '#9a69d1' },
+  ];
+
+  return (
+    <section className="admin-analytics" aria-labelledby="admin-analytics-title">
+      <div className="admin-analytics-heading">
+        <div>
+          <span className="eyebrow">CAMPUS PERFORMANCE</span>
+          <h2 id="admin-analytics-title">Growth &amp; placement analytics</h2>
+          <p>Monthly activity trends, with a sample preview shown until real activity is recorded.</p>
+        </div>
+        <span className="analytics-period">Last 6 months</span>
+      </div>
+      <div className="analytics-summary">
+        <div><span>New students</span><strong>{totals.students}</strong></div>
+        <div><span>New drives</span><strong>{totals.drives}</strong></div>
+        <div><span>Applications</span><strong>{totals.applications}</strong></div>
+        <div><span>Overall selection rate</span><strong>{selectionRate}%</strong></div>
+      </div>
+      <div className="analytics-charts">
+        <TrendChart title="Campus growth" subtitle="New student registrations and drives by month" months={months} series={chartSeries} />
+        <TrendChart title="Application activity" subtitle="Applications submitted by month" months={months} series={[{ key: 'applications', label: 'Applications', color: '#29966b' }]} />
+      </div>
+    </section>
+  );
+}
+
+function TrendChart({ title, subtitle, months, series }) {
+  const width = 620;
+  const height = 220;
+  const plot = { left: 38, right: 600, top: 16, bottom: 177 };
+  const isPreview = !months.length || series.every((item) => months.every((month) => !(month[item.key] > 0)));
+  const sampleValues = {
+    students: [2, 4, 3, 7, 6, 9],
+    drives: [1, 1, 2, 2, 3, 3],
+    applications: [3, 5, 4, 8, 7, 11],
+  };
+  const chartMonths = isPreview
+    ? Array.from({ length: 6 }, (_, index) => ({
+      month: `preview-${index + 1}`,
+      label: `Week ${index + 1}`,
+      students: sampleValues.students[index],
+      drives: sampleValues.drives[index],
+      applications: sampleValues.applications[index],
+    }))
+    : months;
+  const values = chartMonths.flatMap((month) => series.map((item) => month[item.key] || 0));
+  const maxValue = Math.max(...values, 1);
+  const x = (index) => plot.left + (chartMonths.length > 1 ? (index / (chartMonths.length - 1)) * (plot.right - plot.left) : (plot.right - plot.left) / 2);
+  const y = (value) => plot.bottom - (value / maxValue) * (plot.bottom - plot.top);
+
+  return (
+    <article className="trend-chart">
+      <div className="trend-chart-heading">
+        <div><h3>{title}</h3><p>{isPreview ? 'Illustrative sample trend — not live campus data' : subtitle}</p></div>
+        <span className={`trend-chart-badge${isPreview ? ' trend-chart-badge-preview' : ''}`}>{isPreview ? 'Sample' : 'Live'}</span>
+      </div>
+      <div className="trend-legend">
+        {series.map((item) => <span key={item.key}><i style={{ backgroundColor: item.color }} />{item.label}</span>)}
+      </div>
+      <svg className="trend-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title}${isPreview ? ', illustrative sample preview and not live data' : ''}. ${series.map((item) => `${item.label}: ${chartMonths.map((month) => `${month.label || month.month} ${month[item.key] || 0}`).join(', ')}`).join('. ')}`}>
+        {[0, 1, 2, 3].map((step) => {
+          const value = Math.round(maxValue * (1 - step / 3));
+          const lineY = plot.top + (step / 3) * (plot.bottom - plot.top);
+          return (
+            <g key={step}>
+              <line x1={plot.left} y1={lineY} x2={plot.right} y2={lineY} className="trend-gridline" />
+              <text x={plot.left - 8} y={lineY + 3} textAnchor="end" className="trend-axis-label">{value}</text>
+            </g>
+          );
+        })}
+        {series.map((item) => {
+          const path = chartMonths.map((month, index) => `${index ? 'L' : 'M'} ${x(index)} ${y(month[item.key] || 0)}`).join(' ');
+          return (
+            <g key={item.key}>
+              <path d={path} fill="none" stroke={item.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+              {chartMonths.map((month, index) => (
+                <circle key={`${item.key}-${month.month}`} cx={x(index)} cy={y(month[item.key] || 0)} r="4" fill="#fff" stroke={item.color} strokeWidth="2">
+                  <title>{`${month.label || month.month}: ${month[item.key] || 0} ${item.label.toLowerCase()}`}</title>
+                </circle>
+              ))}
+            </g>
+          );
+        })}
+        {chartMonths.map((month, index) => (
+          <text key={month.month} x={x(index)} y={height - 13} textAnchor="middle" className="trend-axis-label">{month.label || month.month}</text>
+        ))}
+      </svg>
+    </article>
   );
 }
 
