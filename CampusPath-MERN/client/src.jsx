@@ -8,14 +8,22 @@ import './style.css';
 let token = sessionStorage.getItem('token');
 
 async function api(url, method = 'GET', body) {
-  const response = await fetch('/api' + url, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + token,
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let response;
+  try {
+    response = await fetch('/api' + url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw Error('Could not connect to CampusPath. Check your internet connection and try again.');
+    }
+    throw error;
+  }
   const responseText = await response.text();
   let data;
   if (!responseText.trim()) {

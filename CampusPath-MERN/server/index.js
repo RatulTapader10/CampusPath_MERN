@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import multer from 'multer';
 import nodemailer from 'nodemailer';
 import {createPasswordResetToken,hashPasswordResetToken,isPasswordResetToken} from './passwordReset.js';
+import {createPasswordResetEmailSender} from './passwordResetEmail.js';
 const require=createRequire(import.meta.url);
 const pdfParse=require('pdf-parse');
 const app=express(); app.use(express.json({limit:'100kb'}));
@@ -22,6 +23,9 @@ const appBaseUrlValid=Boolean(parsedAppBaseUrl&&['http:','https:'].includes(pars
 const smtpCredentialsValid=Boolean(smtpUser)===Boolean(smtpPassword);
 const smtpConfigured=Boolean(smtpHost&&smtpFrom&&appBaseUrlValid&&Number.isInteger(smtpPort)&&smtpPort>0&&smtpPort<=65535&&smtpCredentialsValid);
 if(smtpConfigured&&process.env.NODE_ENV==='production'&&parsedAppBaseUrl.protocol!=='https:')throw Error('APP_BASE_URL must use HTTPS in production');
+const resendApiKey=process.env.RESEND_API_KEY?.trim();
+const resendFrom=process.env.RESEND_FROM?.trim();
+const resendConfigured=Boolean(resendApiKey&&resendFrom);
 const mailer=smtpConfigured?nodemailer.createTransport({
   host:smtpHost,
   port:smtpPort,
@@ -31,6 +35,8 @@ const mailer=smtpConfigured?nodemailer.createTransport({
   greetingTimeout:15000,
   socketTimeout:15000,
 }):null;
+const resetEmailConfigured=resendConfigured||Boolean(smtpConfigured&&mailer);
+const sendPasswordResetEmail=createPasswordResetEmailSender({resendApiKey,resendFrom,mailer,smtpFrom});
 const model=(name,fields)=>mongoose.model(name,new mongoose.Schema(fields,{timestamps:true}));
 const User=model('User',{name:String,email:{type:String,unique:true},password:String,role:String,approved:Boolean,department:String,cgpa:Number,year:Number,headline:{type:String,maxlength:160},bio:{type:String,maxlength:2000},location:{type:String,maxlength:100},skills:[{type:String,maxlength:40}],resumeName:String,resumeText:String,resumeUploadedAt:Date,atsScore:Number,atsDetails:{type:mongoose.Schema.Types.Mixed},passwordResetTokenHash:String,passwordResetExpiresAt:Date,passwordResetRequestedAt:Date,tokenVersion:{type:Number,default:0}});
 const Drive=model('Drive',{title:String,company:String,owner:mongoose.Schema.Types.ObjectId,description:String,deadline:Date,minCgpa:Number,department:String,questions:[{text:String,options:[String],answer:Number}],codingPrompt:String,mockInterviewEnabled:{type:Boolean,default:false},interviewQuestions:[String]});
@@ -66,6 +72,7 @@ route('post','/api/login',async(req,res)=>{const u=await User.findOne({email:Str
 route('post','/api/forgot-password',async(req,res)=>{
   const email=String(req.body.email||'').trim().toLowerCase();
   const genericMessage='If an account exists for this email, a password reset link will be sent.';
+  if(!resetEmailConfigured&&process.env.NODE_ENV==='production')return fail(res,'Password reset email is not configured. Add RESEND_API_KEY and RESEND_FROM in the deployment environment.',503);
   if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254)return res.json({message:genericMessage});
   const now=new Date();
   const reset=createPasswordResetToken(now.getTime());
@@ -76,18 +83,11 @@ route('post','/api/forgot-password',async(req,res)=>{
   );
   if(!resetUser)return res.json({message:genericMessage});
   const resetUrl=`${appBaseUrl.replace(/\/+$/,'')}/#reset-token=${reset.token}`;
-  if(!smtpConfigured||!mailer){
-    if(process.env.NODE_ENV==='production')return fail(res,'Password reset email is not configured. Set SMTP settings in .env.',503);
+  if(!resetEmailConfigured){
     return res.json({message:'Development reset link created. Open the link below to set a new password.',resetUrl});
   }
   try{
-    await mailer.sendMail({
-      from:smtpFrom,
-      to:resetUser.email,
-      subject:'Reset your CampusPath password',
-      text:`A password reset was requested for your CampusPath account. This link expires in 15 minutes and can only be used once:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-      html:`<p>A password reset was requested for your CampusPath account.</p><p><a href="${resetUrl}">Reset your password</a></p><p>This link expires in 15 minutes and can only be used once. If you did not request this, you can ignore this email.</p>`,
-    });
+    await sendPasswordResetEmail(resetUser.email,resetUrl);
   }catch(error){
     console.error('[auth] Password reset email delivery failed:',error.message);
     await User.updateOne({_id:resetUser._id,passwordResetTokenHash:reset.tokenHash},{$unset:{passwordResetTokenHash:1,passwordResetExpiresAt:1,passwordResetRequestedAt:1}});
