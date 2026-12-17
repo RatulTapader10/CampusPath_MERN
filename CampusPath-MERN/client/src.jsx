@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { generateAptitudeQuestions, generateCodingPrompt, generateInterviewQuestions } from './assessmentGenerator.js';
+import { AnimateUIProvider } from '@animate-ui/react/provider';
+import * as Dialog from '@animate-ui/react/primitives/radix-ui/dialog';
+import { generateAptitudeQuestions, generateCodingPrompt, generateInterviewQuestions, generateMockTestQuestions } from './assessmentGenerator.js';
 import { sampleDrives } from './sampleDrives.js';
 import { FeedPage, NetworkPage, ProfilePage } from './social.jsx';
 import './style.css';
+import './theme.css';
 
 let token = sessionStorage.getItem('token');
 
@@ -72,6 +75,7 @@ const navigation = {
     { name: 'Dashboard', icon: '▦' },
     { name: 'Explore drives', tab: 'Drives', icon: '⌕' },
     { name: 'My applications', tab: 'Applications', icon: '▤' },
+    { name: 'Practice & prep', tab: 'Practice', icon: '✦' },
   ],
   COMPANY: [
     { name: 'Home feed', tab: 'Feed', icon: '⌂' },
@@ -126,7 +130,10 @@ function App() {
 
   useEffect(() => {
     const syncResetToken = () => {
-      const token = new URLSearchParams(window.location.hash.slice(1)).get('reset-token') || '';
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const token = hashParams.get('reset-token')
+        || new URLSearchParams(window.location.search).get('reset-token')
+        || '';
       setResetToken(token);
       if (token) {
         setForgotPassword(false);
@@ -134,8 +141,13 @@ function App() {
         setMessage('');
       }
     };
+    syncResetToken();
     window.addEventListener('hashchange', syncResetToken);
-    return () => window.removeEventListener('hashchange', syncResetToken);
+    window.addEventListener('popstate', syncResetToken);
+    return () => {
+      window.removeEventListener('hashchange', syncResetToken);
+      window.removeEventListener('popstate', syncResetToken);
+    };
   }, []);
 
   const act = async (action) => {
@@ -265,27 +277,48 @@ function App() {
 
   if (!user) {
     return (
-      <main className="auth-page">
-        <section className="auth-story">
+      <>
+        <main className="auth-page">
+          <section className="auth-story">
           <a className="brand brand-light" href="/" aria-label="CampusPath home">
             <span className="brand-mark transition-transform duration-300 hover:rotate-6 hover:scale-105">C</span> CampusPath
           </a>
           <div className="story-copy">
             <span className="eyebrow eyebrow-light">THE CAMPUS-TO-CAREER PLATFORM</span>
-            <h1>Your next chapter starts here.</h1>
+            <h1>Your next chapter starts <span>here.</span></h1>
             <p>
-              One trusted place to discover opportunities, connect with employers and move
-              confidently from campus into your career.
+              Discover opportunities, connect with employers and take a confident step from
+              campus into your career.
             </p>
             <div className="story-proof">
               <span className="proof-icon">✓</span>
               Built for students, employers and placement teams
             </div>
+            <div className="story-path" aria-label="How CampusPath helps">
+              <span className="story-path-label">YOUR JOURNEY STARTS HERE</span>
+              <ol className="story-path-steps">
+                <li>
+                  <span className="story-path-number">01</span>
+                  <strong>Discover</strong>
+                  <small>Explore opportunities</small>
+                </li>
+                <li>
+                  <span className="story-path-number">02</span>
+                  <strong>Connect</strong>
+                  <small>Meet employers</small>
+                </li>
+                <li>
+                  <span className="story-path-number">03</span>
+                  <strong>Apply</strong>
+                  <small>Take your next step</small>
+                </li>
+              </ol>
+            </div>
           </div>
           <span className="auth-footnote">A smarter path to your future.</span>
-        </section>
+          </section>
 
-        <section className="auth-side">
+          <section className="auth-side">
           <form
             className="auth-card"
             onSubmit={(event) => {
@@ -441,8 +474,22 @@ function App() {
             {!registering && !forgotPassword && !resetToken && <button type="button" className="text-button" onClick={() => { setForgotPassword(true); setMessage(''); }}>Forgot password?</button>}
           </form>
           <p className="auth-legal">Secure access for your campus community</p>
-        </section>
-      </main>
+          </section>
+        </main>
+        <CampusPathGuide
+          user={null}
+          onOpenAuth={(action) => {
+            if (resetToken) {
+              setResetToken('');
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            setRegistering(action === 'register');
+            setForgotPassword(action === 'forgot');
+            setResetLink('');
+            setMessage('');
+          }}
+        />
+      </>
     );
   }
 
@@ -520,6 +567,7 @@ function App() {
   const pageTitle = activeItem?.name || tab;
 
   return (
+    <>
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="/" aria-label="CampusPath home">
@@ -611,6 +659,8 @@ function App() {
                     ? user.role === 'STUDENT'
                       ? 'Find a role that matches your goals and qualifications.'
                       : 'Keep track of the opportunities you’ve shared with students.'
+                    : tab === 'Practice'
+                      ? 'Build placement readiness with aptitude practice, a timed mock test, and interview prep.'
                     : tab === 'Applications'
                       ? 'Review progress and take action on applications.'
                       : tab === 'Companies'
@@ -716,6 +766,9 @@ function App() {
               })}
             />
           )}
+          {tab === 'Practice' && user.role === 'STUDENT' && (
+            <StudentPractice user={user} />
+          )}
           {tab === 'Dashboard' && user.role === 'STUDENT' && (
             <>
               <div className="welcome-banner">
@@ -723,7 +776,10 @@ function App() {
                   <span className="banner-kicker">YOUR CAREER JOURNEY</span>
                   <h2>Small steps lead to big opportunities.</h2>
                   <p>Discover roles that fit your profile and keep an eye on your application progress.</p>
-                  <button className="button button-white" onClick={() => selectTab('Drives')}>Explore open drives <span aria-hidden="true">→</span></button>
+                  <div className="welcome-actions">
+                    <button className="button button-white" onClick={() => selectTab('Drives')}>Explore open drives <span aria-hidden="true">→</span></button>
+                    <button className="button button-banner-outline" onClick={() => selectTab('Practice')}>Practice now <span aria-hidden="true">→</span></button>
+                  </div>
                 </div>
                 <div className="banner-art" aria-hidden="true"><span>↗</span><i /><b /></div>
               </div>
@@ -1054,22 +1110,21 @@ function App() {
             </>
           )}
 
-          {selectedDrive && (
-            <DriveDetailsModal
-              drive={selectedDrive}
-              user={user}
-              applied={appliedDriveIds.has(selectedDrive._id)}
-              eligible={isEligible(selectedDrive)}
-              busy={busy}
-              onClose={() => setSelectedDrive(null)}
-              onApply={async () => {
+          <DriveDetailsModal
+            drive={selectedDrive}
+            user={user}
+            applied={selectedDrive ? appliedDriveIds.has(selectedDrive._id) : false}
+            eligible={selectedDrive ? isEligible(selectedDrive) : false}
+            busy={busy}
+            onClose={() => setSelectedDrive(null)}
+            onApply={async () => {
+              if (!selectedDrive) return;
                 await api('/apply/' + selectedDrive._id, 'POST');
                 await reload();
                 setSelectedDrive(null);
                 setMessage('Application submitted successfully.');
-              }}
-            />
-          )}
+            }}
+          />
 
           {codingApplication && (
             <CodingSubmissionModal
@@ -1130,6 +1185,523 @@ function App() {
         </div>
       </main>
     </div>
+    <CampusPathGuide user={user} onNavigate={selectTab} />
+    </>
+  );
+}
+
+function CampusPathGuide({ user, onNavigate, onOpenAuth }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [selectedTopic, setSelectedTopic] = useState(null);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+        setSelectedTopic(null);
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen]);
+
+  const topics = !user
+    ? [
+      {
+        title: 'Create an account',
+        summary: 'Join as a student or employer.',
+        answer: 'Choose “Create an account” on the sign-in form. Students can register with their department and graduation year; employers can create a company account for administrator approval.',
+        actionLabel: 'Open sign up',
+        authAction: 'register',
+      },
+      {
+        title: 'Reset a forgotten password',
+        summary: 'Get a password reset link by email.',
+        answer: 'Choose “Forgot password?”, enter your account email, and follow the reset link sent to your inbox. If you do not see it, check your spam folder.',
+        actionLabel: 'Open password reset',
+        authAction: 'forgot',
+      },
+    ]
+    : user.role === 'STUDENT'
+      ? [
+        {
+          title: 'Find opportunities',
+          summary: 'Browse placement drives and eligibility.',
+          answer: 'Open Explore drives to search and sort available roles. A drive shows its requirements and deadline; eligible students can apply from its details.',
+          actionLabel: 'Open Explore drives',
+          tab: 'Drives',
+        },
+        {
+          title: 'Track applications',
+          summary: 'Check status and required next steps.',
+          answer: 'My applications shows each application status and any pending aptitude or coding assessment. Interview details appear there after the employer schedules one.',
+          actionLabel: 'Open My applications',
+          tab: 'Applications',
+        },
+        {
+          title: 'Practise for placement',
+          summary: 'Aptitude, timed mock test, coding, and interview.',
+          answer: 'Practice & prep has a quick aptitude quiz, a timed mock test, a role-based coding round, and mock interview prompts. Practice results stay in the page and are not sent to employers.',
+          actionLabel: 'Open Practice & prep',
+          tab: 'Practice',
+        },
+        {
+          title: 'Improve your profile',
+          summary: 'Update details and manage your resume.',
+          answer: 'Open My profile to add your headline and skills, complete your student details, or upload a resume for profile matching.',
+          actionLabel: 'Open My profile',
+          tab: 'Profile',
+        },
+      ]
+      : user.role === 'COMPANY'
+        ? [
+          {
+            title: user.approved ? 'Create a placement drive' : 'Company approval',
+            summary: user.approved ? 'Publish an opportunity for students.' : 'Understand what unlocks drive publishing.',
+            answer: user.approved
+              ? 'Open Create a drive, enter the role and eligibility details, and choose any assessment steps before publishing.'
+              : 'An administrator must approve your company account before you can publish drives. You can review your company profile while approval is pending.',
+            actionLabel: user.approved ? 'Open Create a drive' : 'Open Company profile',
+            tab: user.approved ? 'Create drive' : 'Profile',
+          },
+          {
+            title: 'Review applicants',
+            summary: 'Update candidate status and next steps.',
+            answer: 'Applicants lists candidates for your drives. Review submitted aptitude and coding assessments, then update an application to schedule an interview.',
+            actionLabel: 'Open Applicants',
+            tab: 'Applications',
+          },
+          {
+            title: 'Manage your drives',
+            summary: 'See the opportunities you have published.',
+            answer: 'Open My drives to review your placement listings and their application activity.',
+            actionLabel: 'Open My drives',
+            tab: 'Drives',
+          },
+        ]
+        : [
+          {
+            title: 'Approve companies',
+            summary: 'Review employer accounts waiting for approval.',
+            answer: 'Open Company approvals to review pending company accounts. Approving an account allows that employer to publish placement drives.',
+            actionLabel: 'Open Company approvals',
+            tab: 'Companies',
+          },
+          {
+            title: 'Manage drives and applications',
+            summary: 'Review campus-wide placement activity.',
+            answer: 'Use All drives to inspect published opportunities and Applications to review student progress across the portal.',
+            actionLabel: 'Open Applications',
+            tab: 'Applications',
+          },
+          {
+            title: 'View placement reports',
+            summary: 'See placement outcomes by department.',
+            answer: 'Open Placement reports for the current placement overview and department breakdown.',
+            actionLabel: 'Open Placement reports',
+            tab: 'Statistics',
+          },
+        ];
+
+  const openTopic = (topic) => {
+    setIsOpen(false);
+    setSelectedTopic(null);
+    if (topic.tab) onNavigate(topic.tab);
+    if (topic.authAction) onOpenAuth(topic.authAction);
+  };
+
+  return (
+    <>
+      <button
+        className="guide-launcher"
+        aria-expanded={isOpen}
+        aria-controls="campuspath-guide-panel"
+        onClick={() => {
+          setIsOpen((open) => !open);
+          setSelectedTopic(null);
+        }}
+      >
+        <span className="guide-launcher-icon" aria-hidden="true">✦</span>
+        <span>Help guide</span>
+      </button>
+      {isOpen && (
+        <section className="guide-panel" id="campuspath-guide-panel" role="dialog" aria-modal="false" aria-labelledby="campuspath-guide-title">
+          <header className="guide-panel-header">
+            <span className="guide-panel-mark" aria-hidden="true">C</span>
+            <span className="guide-panel-heading">
+              <strong id="campuspath-guide-title" role="heading" aria-level="2">CampusPath Guide</strong>
+            </span>
+            <button className="guide-close" aria-label="Close help guide" onClick={() => { setIsOpen(false); setSelectedTopic(null); }}>×</button>
+          </header>
+          <div className="guide-panel-body">
+            {selectedTopic ? (
+              <div className="guide-answer">
+                <button className="guide-back" onClick={() => setSelectedTopic(null)}>← All topics</button>
+                <h3>{selectedTopic.title}</h3>
+                <p>{selectedTopic.answer}</p>
+                <button className="button button-primary" onClick={() => openTopic(selectedTopic)}>
+                  {selectedTopic.actionLabel} <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="guide-intro">{user ? `Hi ${user.name?.split(' ')[0] || 'there'}! Choose a topic and I’ll point you to the right place.` : 'Need a hand getting started? Choose a topic for a quick guide.'}</p>
+                <div className="guide-topic-list">
+                  {topics.map((topic) => (
+                    <button className="guide-topic" key={topic.title} onClick={() => setSelectedTopic(topic)}>
+                      <span><strong>{topic.title}</strong><small>{topic.summary}</small></span>
+                      <span className="guide-topic-arrow" aria-hidden="true">→</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function StudentPractice({ user }) {
+  const [stage, setStage] = useState('hub');
+  const [mode, setMode] = useState('');
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(20 * 60);
+  const [codingPrompt, setCodingPrompt] = useState('');
+  const [codeResponse, setCodeResponse] = useState('');
+  const [codingLanguage, setCodingLanguage] = useState('JavaScript');
+  const targetRole = user.headline?.trim() || 'graduate role';
+  const score = questions.reduce(
+    (total, question, index) => total + (answers[index] === question.answer ? 1 : 0),
+    0,
+  );
+
+  useEffect(() => {
+    const timedMockTest = stage === 'quiz' && mode === 'mock';
+    const timedCodingRound = stage === 'coding' && mode === 'coding';
+    if (!timedMockTest && !timedCodingRound) return undefined;
+    const timer = window.setInterval(() => {
+      setSecondsLeft((remaining) => Math.max(0, remaining - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [stage, mode]);
+
+  useEffect(() => {
+    const timedPractice = (stage === 'quiz' && mode === 'mock')
+      || (stage === 'coding' && mode === 'coding');
+    if (timedPractice && secondsLeft === 0) setStage('result');
+  }, [mode, secondsLeft, stage]);
+
+  const startPractice = (nextMode) => {
+    setMode(nextMode);
+    setAnswers({});
+    setQuestionIndex(0);
+    if (nextMode === 'interview') {
+      setQuestions(generateInterviewQuestions(targetRole));
+      setStage('interview');
+      return;
+    }
+    if (nextMode === 'coding') {
+      setQuestions([]);
+      setCodingPrompt(generateCodingPrompt(targetRole));
+      setCodeResponse('');
+      setCodingLanguage('JavaScript');
+      setSecondsLeft(30 * 60);
+      setStage('coding');
+      return;
+    }
+    setQuestions(nextMode === 'mock'
+      ? generateMockTestQuestions(targetRole)
+      : generateAptitudeQuestions(targetRole));
+    setSecondsLeft(20 * 60);
+    setStage('quiz');
+  };
+
+  const returnToHub = () => {
+    setStage('hub');
+    setMode('');
+    setAnswers({});
+    setQuestions([]);
+    setQuestionIndex(0);
+    setCodingPrompt('');
+    setCodeResponse('');
+  };
+
+  const updateAnswer = (index, value) => {
+    setAnswers((current) => ({ ...current, [index]: value }));
+  };
+
+  const formatTime = (time) => `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`;
+
+  if (stage === 'hub') {
+    return (
+      <section className="practice-page">
+        <div className="practice-hero">
+          <div>
+            <span className="banner-kicker">STUDENT PRACTICE STUDIO</span>
+            <h2>Get ready for your next opportunity.</h2>
+            <p>Build confidence with self-paced practice. Your answers and scores stay private and are not sent to employers.</p>
+          </div>
+          <span className="practice-hero-icon" aria-hidden="true">✦</span>
+        </div>
+        <div className="practice-card-grid">
+          <article className="practice-card">
+            <span className="practice-card-icon practice-icon-aptitude" aria-hidden="true">01</span>
+            <span className="practice-card-kicker">QUICK PRACTICE</span>
+            <h3>Aptitude practice</h3>
+            <p>Try five quantitative and logical reasoning questions, then review your answers.</p>
+            <div className="practice-card-meta"><span>5 questions</span><span>Self-paced</span></div>
+            <button className="button button-primary" onClick={() => startPractice('aptitude')}>Start aptitude test <span aria-hidden="true">→</span></button>
+          </article>
+          <article className="practice-card">
+            <span className="practice-card-icon practice-icon-mock" aria-hidden="true">02</span>
+            <span className="practice-card-kicker">BEAT THE CLOCK</span>
+            <h3>Timed mock test</h3>
+            <p>Take a longer placement-style quiz and see your score when you finish.</p>
+            <div className="practice-card-meta"><span>10 questions</span><span>20 minutes</span></div>
+            <button className="button button-primary" onClick={() => startPractice('mock')}>Start mock test <span aria-hidden="true">→</span></button>
+          </article>
+          <article className="practice-card">
+            <span className="practice-card-icon practice-icon-interview" aria-hidden="true">03</span>
+            <span className="practice-card-kicker">SPEAK WITH CONFIDENCE</span>
+            <h3>Mock interview</h3>
+            <p>Rehearse role-aware interview prompts one at a time and reflect on your answers.</p>
+            <div className="practice-card-meta"><span>7 prompts</span><span>Private practice</span></div>
+            <button className="button button-primary" onClick={() => startPractice('interview')}>Start mock interview <span aria-hidden="true">→</span></button>
+          </article>
+          <article className="practice-card">
+            <span className="practice-card-icon practice-icon-coding" aria-hidden="true">{'{ }'}</span>
+            <span className="practice-card-kicker">BUILD A SOLUTION</span>
+            <h3>Coding round</h3>
+            <p>Solve a role-based coding prompt in your preferred language, at your own pace.</p>
+            <div className="practice-card-meta"><span>1 challenge</span><span>30 minutes</span></div>
+            <button className="button button-primary" onClick={() => startPractice('coding')}>Start coding round <span aria-hidden="true">→</span></button>
+          </article>
+        </div>
+        <div className="practice-privacy-note" role="note">
+          <span aria-hidden="true">◉</span>
+          <p><strong>Your practice is private.</strong> Quiz scores, interview notes, and code are only kept in this page while it is open; they are not saved to your profile or shared with employers.</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (stage === 'result') {
+    return (
+      <section className="practice-page">
+        <div className="practice-session">
+          <div className="practice-session-top">
+            <div>
+              <span className="practice-card-kicker">{mode === 'interview' ? 'SESSION COMPLETE' : 'PRACTICE COMPLETE'}</span>
+              <h2>{mode === 'interview' ? 'Mock interview complete' : mode === 'coding' ? 'Coding round complete' : mode === 'mock' ? 'Mock test results' : 'Aptitude test results'}</h2>
+              <p>{mode === 'interview'
+                ? 'You worked through all seven prompts. Use the notes below to reflect on your responses.'
+                : mode === 'coding'
+                  ? `Your solution is ready for self-review${secondsLeft === 0 ? ' · time is up' : ''}. It was not executed, saved, or sent anywhere.`
+                  : `${score} of ${questions.length} correct${mode === 'mock' && secondsLeft === 0 ? ' · time is up' : ''}. Review each answer to see what to revisit.`}</p>
+            </div>
+            {mode !== 'interview' && mode !== 'coding' && <strong className="practice-score">{score}<span>/{questions.length}</span></strong>}
+          </div>
+          {mode === 'interview' ? (
+            <details className="practice-review-details">
+              <summary>Review interview prompts and notes</summary>
+              <ol className="practice-review-list">
+                {questions.map((question, index) => (
+                  <li key={question}>
+                    <strong>{question}</strong>
+                    <p>{answers[index]?.trim() || 'No written note. You can still practise answering this prompt aloud.'}</p>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : mode === 'coding' ? (
+            <>
+              <div className="practice-self-review">
+                <strong>Before you finish, check your solution</strong>
+                <ul>
+                  <li>Walk through a normal case and an edge case.</li>
+                  <li>Check empty or invalid input where it applies.</li>
+                  <li>Be ready to explain your approach and its complexity.</li>
+                </ul>
+              </div>
+              <details className="practice-review-details">
+                <summary>Review your code</summary>
+                <pre className="practice-code-preview">{codeResponse.trim() || 'No code was entered for this round.'}</pre>
+              </details>
+            </>
+          ) : (
+            <ol className="practice-review-list">
+              {questions.map((question, index) => (
+                <li key={question.text}>
+                  <strong>{question.text}</strong>
+                  <p>Your answer: {answers[index] == null ? 'Not answered' : question.options[answers[index]]}</p>
+                  <p className={answers[index] === question.answer ? 'practice-correct-answer' : 'practice-review-answer'}>
+                    {answers[index] === question.answer ? 'Correct' : 'Correct answer'}: {question.options[question.answer]}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+          {mode === 'interview' && (
+            <div className="practice-self-review">
+              <strong>Quick self-review</strong>
+              <span>Did you give a clear example, explain your own actions, and share what you learned?</span>
+            </div>
+          )}
+          <div className="practice-session-actions">
+            <button className="button button-outline" onClick={returnToHub}>Back to practice</button>
+            <button className="button button-primary" onClick={() => startPractice(mode)}>Try again</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (stage === 'interview') {
+    const question = questions[questionIndex];
+    return (
+      <section className="practice-page">
+        <div className="practice-session">
+          <div className="practice-session-top">
+            <div>
+              <span className="practice-card-kicker">MOCK INTERVIEW · {targetRole.toUpperCase()}</span>
+              <h2>Take a moment to think it through.</h2>
+            </div>
+            <div className="practice-header-actions">
+              <strong className="practice-progress-label">{questionIndex + 1} <span>/ {questions.length}</span></strong>
+              <button className="text-button" onClick={returnToHub}>Exit practice</button>
+            </div>
+          </div>
+          <div className="practice-progress-track" role="progressbar" aria-valuenow={questionIndex + 1} aria-valuemin={1} aria-valuemax={questions.length} aria-label={`Interview question ${questionIndex + 1} of ${questions.length}`}>
+            <span style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }} />
+          </div>
+          <fieldset className="practice-interview-question">
+            <legend>Question {questionIndex + 1}</legend>
+            <p>{question}</p>
+            <label className="field-label">
+              Your response <span className="field-hint">(write it down or practise aloud)</span>
+              <textarea
+                value={answers[questionIndex] || ''}
+                onChange={(event) => updateAnswer(questionIndex, event.target.value)}
+                maxLength={1500}
+                rows={5}
+                placeholder="Organize your thoughts, then answer in your own words…"
+              />
+            </label>
+          </fieldset>
+          <div className="practice-session-actions">
+            <button className="button button-outline" disabled={questionIndex === 0} onClick={() => setQuestionIndex((index) => index - 1)}>Previous</button>
+            {questionIndex < questions.length - 1
+              ? <button className="button button-primary" onClick={() => setQuestionIndex((index) => index + 1)}>Next question <span aria-hidden="true">→</span></button>
+              : <button className="button button-primary" onClick={() => setStage('result')}>Finish interview practice</button>}
+          </div>
+          <p className="practice-session-note">Your notes stay on this page and are not submitted or saved.</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (stage === 'coding') {
+    return (
+      <section className="practice-page">
+        <div className="practice-session">
+          <div className="practice-session-top">
+            <div>
+              <span className="practice-card-kicker">CODING ROUND · {targetRole.toUpperCase()}</span>
+              <h2>Work through the challenge.</h2>
+              <p>Choose a language, write your solution, and leave time to review it.</p>
+            </div>
+            <div className="practice-header-actions">
+              <div className={`practice-clock${secondsLeft < 60 ? ' practice-clock-low' : ''}`} aria-live="polite">
+                {formatTime(secondsLeft)}
+              </div>
+              <button className="text-button" onClick={returnToHub}>Exit practice</button>
+            </div>
+          </div>
+          <div className="challenge-prompt practice-coding-prompt">
+            <strong>Challenge prompt</strong>
+            <p>{codingPrompt}</p>
+          </div>
+          <label className="field-label practice-language">
+            Programming language
+            <select value={codingLanguage} onChange={(event) => setCodingLanguage(event.target.value)}>
+              <option>JavaScript</option>
+              <option>Python</option>
+              <option>Java</option>
+              <option>C++</option>
+            </select>
+          </label>
+          <label className="field-label practice-code-label">
+            Your solution
+            <textarea
+              className="practice-code-input"
+              value={codeResponse}
+              onChange={(event) => setCodeResponse(event.target.value)}
+              maxLength={12000}
+              rows={12}
+              spellCheck="false"
+              placeholder="Write your solution here…"
+            />
+          </label>
+          <div className="practice-code-footer">
+            <span>{codeResponse.length.toLocaleString()} / 12,000 characters · {codingLanguage}</span>
+            <span>Your code stays in this page and is not executed.</span>
+          </div>
+          <div className="practice-session-actions">
+            <button className="button button-outline" onClick={returnToHub}>Exit to practice</button>
+            <button className="button button-primary" onClick={() => setStage('result')}>Finish coding round</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const question = questions[questionIndex];
+  return (
+    <section className="practice-page">
+      <div className="practice-session">
+        <div className="practice-session-top">
+          <div>
+            <span className="practice-card-kicker">{mode === 'mock' ? 'TIMED PLACEMENT PRACTICE' : 'QUICK PRACTICE'}</span>
+            <h2>{mode === 'mock' ? 'Timed mock test' : 'Aptitude practice'}</h2>
+          </div>
+          <div className="practice-header-actions">
+            <div className={`practice-clock${secondsLeft < 60 && mode === 'mock' ? ' practice-clock-low' : ''}`} aria-live="polite">
+              {mode === 'mock' ? formatTime(secondsLeft) : 'SELF-PACED'}
+            </div>
+            <button className="text-button" onClick={returnToHub}>Exit practice</button>
+          </div>
+        </div>
+        <div className="practice-progress-copy">Question {questionIndex + 1} of {questions.length}</div>
+        <div className="practice-progress-track" role="progressbar" aria-valuenow={questionIndex + 1} aria-valuemin={1} aria-valuemax={questions.length} aria-label={`Test question ${questionIndex + 1} of ${questions.length}`}>
+          <span style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }} />
+        </div>
+        <fieldset className="question-card practice-quiz-question">
+          <legend>{questionIndex + 1}. {question.text}</legend>
+          {question.options.map((option, optionIndex) => (
+            <label className="radio-option" key={option}>
+              <input
+                type="radio"
+                name={`practice-question-${questionIndex}`}
+                checked={answers[questionIndex] === optionIndex}
+                onChange={() => updateAnswer(questionIndex, optionIndex)}
+              />
+              <span>{option}</span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="practice-session-actions">
+          <button className="button button-outline" disabled={questionIndex === 0} onClick={() => setQuestionIndex((index) => index - 1)}>Previous</button>
+          {questionIndex < questions.length - 1
+            ? <button className="button button-primary" onClick={() => setQuestionIndex((index) => index + 1)}>Next question <span aria-hidden="true">→</span></button>
+            : <button className="button button-primary" onClick={() => setStage('result')}>Finish {mode === 'mock' ? 'mock test' : 'aptitude test'}</button>}
+        </div>
+        {mode === 'mock' && <p className="practice-session-note">Unanswered questions count as incorrect. The test will finish when the timer reaches zero.</p>}
+      </div>
+    </section>
   );
 }
 
@@ -1399,14 +1971,14 @@ function DriveCard({ drive, user, applied, eligible, onApply, onViewDetails, bus
 function DriveDetailsModal({ drive, user, applied, eligible, onClose, onApply }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const deadlinePassed = new Date(drive.deadline).getTime() <= Date.now();
-  const reason = drive.isSample
+  const deadlinePassed = drive ? new Date(drive.deadline).getTime() <= Date.now() : false;
+  const reason = drive?.isSample
     ? 'This is a fictional sample listing for preview only. Applications are not accepted.'
     : deadlinePassed
     ? 'Applications for this drive are closed.'
-    : Number(user.cgpa) < Number(drive.minCgpa)
+    : Number(user.cgpa) < Number(drive?.minCgpa)
       ? `This role requires a CGPA of ${drive.minCgpa} or higher.`
-      : drive.department && drive.department.toLowerCase() !== user.department?.toLowerCase()
+      : drive?.department && drive.department.toLowerCase() !== user.department?.toLowerCase()
         ? `This role is open to ${drive.department} students.`
         : '';
 
@@ -1423,53 +1995,61 @@ function DriveDetailsModal({ drive, user, applied, eligible, onClose, onApply })
   };
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="drive-details-modal" role="dialog" aria-modal="true" aria-labelledby="drive-details-title">
-        <button type="button" className="modal-close" onClick={onClose} aria-label="Close drive details">×</button>
-        <div className="details-company">
-          <span className={`company-logo${drive.logoTheme ? ` company-logo-${drive.logoTheme}` : ''}`}>{drive.logoMonogram || drive.company?.charAt(0)?.toUpperCase() || 'C'}</span>
-          <div><span className="eyebrow">PLACEMENT OPPORTUNITY</span><strong>{drive.company}</strong></div>
-          <span className={`deadline-label${deadlinePassed ? ' deadline-closed' : ''}`}>{deadlinePassed ? 'Closed' : `Closes ${dateLabel(drive.deadline)}`}</span>
-        </div>
-        <h2 id="drive-details-title">{drive.title}</h2>
-        {drive.isSample && <div className="details-notice">Sample listing only · fictional employer · applications are disabled.</div>}
-        <div className="details-tags"><span>Minimum CGPA <strong>{drive.minCgpa}</strong></span><span>Department <strong>{drive.department || 'All departments'}</strong></span></div>
-        <section className="details-section">
-          <h3>About the role</h3>
-          <p className="details-description">{drive.description}</p>
-        </section>
-        <section className="details-section details-facts">
-          <div><span>Application deadline</span><strong>{new Date(drive.deadline).toLocaleString()}</strong></div>
-          <div><span>Assessment steps</span><strong>{[
-            drive.questions?.length ? `Aptitude quiz (${drive.questions.length})` : null,
-            drive.codingPrompt ? 'Coding challenge' : null,
-            drive.mockInterviewEnabled ? 'Mock interview' : null,
-          ].filter(Boolean).join(' · ') || 'No additional assessment'}</strong></div>
-          {user.role === 'STUDENT' && <div><span>Your profile</span><strong>{user.department || 'Department not set'} · CGPA {user.cgpa ?? '—'}</strong></div>}
-        </section>
-        {drive.codingPrompt && <section className="details-section"><h3>Coding challenge</h3><p className="details-description">{drive.codingPrompt}</p><small className="field-hint">Submissions are reviewed manually and are not executed by the portal.</small></section>}
-        {drive.mockInterviewEnabled && drive.interviewQuestions?.length > 0 && (
-          <section className="details-section">
-            <h3>Interview preparation questions</h3>
-            <p className="details-description">Use these automatically generated questions to prepare for the interview.</p>
-            <ol className="generated-question-list">
-              {drive.interviewQuestions.map((question, index) => <li key={`${question}-${index}`}>{question}</li>)}
-            </ol>
-          </section>
-        )}
-        {applied && <div className="details-notice details-success">You’ve already applied to this placement drive.</div>}
-        {user.role === 'STUDENT' && !drive.isSample && !eligible && !applied && <div className="details-notice">{reason || 'Your profile does not meet the eligibility requirements.'}</div>}
-        {error && <div className="details-notice details-error" role="alert">{error}</div>}
-        <div className="details-actions">
-          <button type="button" className="button button-quiet" onClick={onClose}>Close</button>
-          {user.role === 'STUDENT' && (
-            <button type="button" className="button button-primary" disabled={drive.isSample || submitting || applied || !eligible} onClick={submitApplication}>
-              {drive.isSample ? 'Sample only' : submitting ? 'Applying…' : applied ? 'Application submitted ✓' : eligible ? 'Apply for this role' : 'Not eligible'}
-            </button>
+    <Dialog.Root open={Boolean(drive)} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-backdrop" />
+        <Dialog.Content className="animated-dialog-content">
+          {drive && (
+            <section className="drive-details-modal">
+              <button type="button" className="modal-close" onClick={onClose} aria-label="Close drive details">×</button>
+              <div className="details-company">
+                <span className={`company-logo${drive.logoTheme ? ` company-logo-${drive.logoTheme}` : ''}`}>{drive.logoMonogram || drive.company?.charAt(0)?.toUpperCase() || 'C'}</span>
+                <div><span className="eyebrow">PLACEMENT OPPORTUNITY</span><strong>{drive.company}</strong></div>
+                <span className={`deadline-label${deadlinePassed ? ' deadline-closed' : ''}`}>{deadlinePassed ? 'Closed' : `Closes ${dateLabel(drive.deadline)}`}</span>
+              </div>
+              <Dialog.Title className="drive-details-title">{drive.title}</Dialog.Title>
+              <Dialog.Description className="visually-hidden">Placement drive details and application eligibility.</Dialog.Description>
+              {drive.isSample && <div className="details-notice">Sample listing only · fictional employer · applications are disabled.</div>}
+              <div className="details-tags"><span>Minimum CGPA <strong>{drive.minCgpa}</strong></span><span>Department <strong>{drive.department || 'All departments'}</strong></span></div>
+              <section className="details-section">
+                <h3>About the role</h3>
+                <p className="details-description">{drive.description}</p>
+              </section>
+              <section className="details-section details-facts">
+                <div><span>Application deadline</span><strong>{new Date(drive.deadline).toLocaleString()}</strong></div>
+                <div><span>Assessment steps</span><strong>{[
+                  drive.questions?.length ? `Aptitude quiz (${drive.questions.length})` : null,
+                  drive.codingPrompt ? 'Coding challenge' : null,
+                  drive.mockInterviewEnabled ? 'Mock interview' : null,
+                ].filter(Boolean).join(' · ') || 'No additional assessment'}</strong></div>
+                {user.role === 'STUDENT' && <div><span>Your profile</span><strong>{user.department || 'Department not set'} · CGPA {user.cgpa ?? '—'}</strong></div>}
+              </section>
+              {drive.codingPrompt && <section className="details-section"><h3>Coding challenge</h3><p className="details-description">{drive.codingPrompt}</p><small className="field-hint">Submissions are reviewed manually and are not executed by the portal.</small></section>}
+              {drive.mockInterviewEnabled && drive.interviewQuestions?.length > 0 && (
+                <section className="details-section">
+                  <h3>Interview preparation questions</h3>
+                  <p className="details-description">Use these automatically generated questions to prepare for the interview.</p>
+                  <ol className="generated-question-list">
+                    {drive.interviewQuestions.map((question, index) => <li key={`${question}-${index}`}>{question}</li>)}
+                  </ol>
+                </section>
+              )}
+              {applied && <div className="details-notice details-success">You’ve already applied to this placement drive.</div>}
+              {user.role === 'STUDENT' && !drive.isSample && !eligible && !applied && <div className="details-notice">{reason || 'Your profile does not meet the eligibility requirements.'}</div>}
+              {error && <div className="details-notice details-error" role="alert">{error}</div>}
+              <div className="details-actions">
+                <button type="button" className="button button-quiet" onClick={onClose}>Close</button>
+                {user.role === 'STUDENT' && (
+                  <button type="button" className="button button-primary" disabled={drive.isSample || submitting || applied || !eligible} onClick={submitApplication}>
+                    {drive.isSample ? 'Sample only' : submitting ? 'Applying…' : applied ? 'Application submitted ✓' : eligible ? 'Apply for this role' : 'Not eligible'}
+                  </button>
+                )}
+              </div>
+            </section>
           )}
-        </div>
-      </section>
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -1486,12 +2066,12 @@ function ApplicationTable({ applications, user, onUpdate, act, busy, onTakeTest,
         <tbody>
           {applications.map((application) => (
             <tr key={application._id}>
-              <td><strong>{application.drive?.title || 'Drive unavailable'}</strong><small>{application.drive?.company}</small></td>
-              {user.role !== 'STUDENT' && <td><strong>{application.student?.name || 'Student'}</strong><small>{application.student?.department || '—'}</small></td>}
-              <td><StatusBadge status={application.status} /></td>
+              <td><strong>{application.drive?.title || 'Drive unavailable'}</strong><small>{application.drive?.company || 'Company details unavailable'}</small></td>
+              {user.role !== 'STUDENT' && <td><strong>{application.student?.name || 'Student profile unavailable'}</strong><small>{application.student?.department || 'Department not provided'}</small></td>}
+              <td><StatusBadge status={application.status || 'Unknown'} /></td>
               <td>{application.drive?.questions?.length
                 ? application.score == null ? <span className="assessment-pending">Not taken</span> : `${application.score}/${application.drive.questions.length}`
-                : '—'}</td>
+                : <span className="muted-text">Not included</span>}</td>
               <td>{application.drive?.codingPrompt
                 ? user.role === 'STUDENT'
                   ? application.codingScore != null
@@ -1504,7 +2084,7 @@ function ApplicationTable({ applications, user, onUpdate, act, busy, onTakeTest,
                     : application.codingSubmission
                       ? <button className="button button-small button-outline" onClick={() => onReviewCoding(application)}>Review submission</button>
                       : <span className="assessment-pending">Awaiting submission</span>
-                : '—'}</td>
+                : <span className="muted-text">Not included</span>}</td>
               {user.role !== 'STUDENT' && (
                 <td>
                   {application.status === 'Applied' || application.status === 'Interview' ? (
@@ -1520,7 +2100,7 @@ function ApplicationTable({ applications, user, onUpdate, act, busy, onTakeTest,
                         {(application.status === 'Applied' ? ['Interview', 'Rejected'] : ['Selected', 'Rejected']).map((status) => <option key={status}>{status}</option>)}
                       </select>
                       {application.status === 'Interview' && (
-                        <span className="interview-schedule-summary">{application.interviewType === 'MOCK_INTERVIEW' ? 'Mock interview' : 'Interview'} scheduled: {application.interview || 'No schedule added'}</span>
+                        <span className="interview-schedule-summary">{application.interviewType === 'MOCK_INTERVIEW' ? 'Mock interview' : 'Interview'}: {application.interview || 'Schedule not provided yet'}</span>
                       )}
                       {application.status === 'Applied' && (
                         <>
@@ -1530,7 +2110,7 @@ function ApplicationTable({ applications, user, onUpdate, act, busy, onTakeTest,
                               <option value="MOCK_INTERVIEW">Mock interview</option>
                             </select>
                           )}
-                          <input name="interview" placeholder="Date, time or meeting link" aria-label="Interview schedule or link" />
+                          <input name="interview" placeholder="Required for interview: date, time or link" aria-label="Interview schedule or link; required when scheduling an interview" />
                         </>
                       )}
                       <button className="button button-small button-outline" disabled={busy}>Update</button>
@@ -1550,6 +2130,7 @@ function ApplicationTable({ applications, user, onUpdate, act, busy, onTakeTest,
                         : <button className="button button-small button-outline" onClick={() => onSubmitCoding(application)}>Submit code</button>
                     )}
                     {application.interview && <span className="interview-next-step">{application.interviewType === 'MOCK_INTERVIEW' ? 'Mock interview' : 'Interview'}: {application.interview}</span>}
+                    {application.status === 'Interview' && !application.interview && <span className="muted-text">Interview details not provided yet</span>}
                     {!application.interview && application.status !== 'Applied' && application.status !== 'Interview' && <span className="muted-text">No further action</span>}
                     {!application.interview && application.status === 'Applied' && !application.drive?.questions?.length && !application.drive?.codingPrompt && <span className="muted-text">Awaiting company review</span>}
                     {!application.interview && application.status === 'Applied' && (application.drive?.questions?.length ? application.score != null : true) && (!application.drive?.codingPrompt || application.codingScore != null) && (application.drive?.questions?.length || application.drive?.codingPrompt) && <span className="muted-text">Assessments complete</span>}
@@ -1602,4 +2183,8 @@ function LoadingState({ label }) {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <AnimateUIProvider tempo={0.9}>
+    <App />
+  </AnimateUIProvider>,
+);

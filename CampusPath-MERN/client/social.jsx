@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 const memberId = (member) => String(member?._id || member?.id || '');
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') || 'M';
@@ -79,7 +79,7 @@ function ProfileSummary({ user, connectionCount, onOpenProfile }) {
   );
 }
 
-function PostComposer({ user, canPost, onCreatePost }) {
+function PostComposer({ user, canPost, onCreatePost, textareaRef }) {
   const [content, setContent] = useState('');
   const [posting, setPosting] = useState(false);
   const submit = async (event) => {
@@ -94,7 +94,7 @@ function PostComposer({ user, canPost, onCreatePost }) {
   };
   return (
     <form className="social-card post-composer" onSubmit={submit}>
-      <div className="composer-row"><Avatar name={user.name} /><label className="visually-hidden" htmlFor="post-content">Write a post</label><textarea id="post-content" value={content} maxLength={5000} disabled={!canPost} onChange={(event) => setContent(event.target.value)} placeholder={canPost ? 'Share an update, milestone, or idea with your campus community…' : 'Posting unlocks after your company account is approved.'} /></div>
+      <div className="composer-row"><Avatar name={user.name} /><label className="visually-hidden" htmlFor="post-content">Write a post</label><textarea ref={textareaRef} id="post-content" value={content} maxLength={5000} disabled={!canPost} onChange={(event) => setContent(event.target.value)} placeholder={canPost ? 'Share an update, milestone, or idea with your campus community…' : 'Posting unlocks after your company account is approved.'} /></div>
       <div className="composer-footer"><span>{canPost ? `${content.length}/5,000 characters · Posts are visible to signed-in campus members` : 'Your company account needs administrator approval before posting.'}</span><button className="social-action" disabled={!canPost || posting || !content.trim()}>{posting ? 'Posting…' : 'Share post'}</button></div>
     </form>
   );
@@ -159,10 +159,15 @@ function SuggestionsCard({ user, people, connections, onConnect, onConnectionAct
 }
 
 export function FeedPage({ user, posts, network, busy, onCreatePost, onToggleLike, onAddComment, onConnect, onConnectionAction, onOpenProfile, onOpenNetwork, onOpenDrives }) {
+  const composerRef = useRef(null);
   const people = network?.people || [];
   const connections = network?.connections || [];
   const connectionCount = connections.filter((connection) => connection.status === 'ACCEPTED').length;
   const canPost = user.role !== 'COMPANY' || user.approved;
+  const focusComposer = () => {
+    composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    composerRef.current?.focus({ preventScroll: true });
+  };
   return (
     <div className="social-page-layout">
       <aside className="social-left-column">
@@ -173,11 +178,23 @@ export function FeedPage({ user, posts, network, busy, onCreatePost, onToggleLik
         </section>
       </aside>
       <main className="social-feed-column">
-        <PostComposer user={user} canPost={canPost} onCreatePost={onCreatePost} />
+        <PostComposer user={user} canPost={canPost} onCreatePost={onCreatePost} textareaRef={composerRef} />
         <div className="feed-sort"><span>Campus community feed</span><i /></div>
         {posts.length ? posts.map((post) => (
           <FeedPost key={post._id} post={post} user={user} busy={busy} onToggleLike={onToggleLike} onAddComment={onAddComment} />
-        )) : <div className="social-card feed-empty"><span>✦</span><strong>Your campus feed starts here</strong><p>Share a milestone or connect with campus members to get the conversation started.</p></div>}
+        )) : (
+          <div className="social-card feed-empty">
+            <span>✦</span>
+            <strong>Your campus feed starts here</strong>
+            <p>Share a milestone or connect with campus members to get the conversation started.</p>
+            <div className="feed-empty-actions">
+              {canPost
+                ? <button type="button" className="social-action" onClick={focusComposer}>Write your first post</button>
+                : <p className="social-muted">Posting unlocks after your company account is approved.</p>}
+              <button type="button" className="social-text-action" onClick={onOpenNetwork}>Find campus members →</button>
+            </div>
+          </div>
+        )}
       </main>
       <aside className="social-right-column">
         <SuggestionsCard user={user} people={people} connections={connections} onConnect={onConnect} onConnectionAction={onConnectionAction} onOpenNetwork={onOpenNetwork} />

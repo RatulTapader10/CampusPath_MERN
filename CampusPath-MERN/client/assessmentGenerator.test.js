@@ -4,6 +4,7 @@ import {
   generateAptitudeQuestions,
   generateCodingPrompt,
   generateInterviewQuestions,
+  generateMockTestQuestions,
 } from './assessmentGenerator.js';
 
 test('generates valid aptitude questions with a correct answer for each', () => {
@@ -12,6 +13,18 @@ test('generates valid aptitude questions with a correct answer for each', () => 
   assert.equal(questions.length, 5);
   for (const question of questions) {
     assert.ok(question.text.length > 0);
+    assert.equal(question.options.length, 4);
+    assert.ok(Number.isInteger(question.answer));
+    assert.ok(question.answer >= 0 && question.answer < question.options.length);
+  }
+});
+
+test('generates a unique, valid timed mock test', () => {
+  const questions = generateMockTestQuestions('Software Engineer', () => 0.4);
+
+  assert.equal(questions.length, 10);
+  assert.equal(new Set(questions.map((question) => question.text)).size, questions.length);
+  for (const question of questions) {
     assert.equal(question.options.length, 4);
     assert.ok(Number.isInteger(question.answer));
     assert.ok(question.answer >= 0 && question.answer < question.options.length);

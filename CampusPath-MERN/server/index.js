@@ -21,8 +21,9 @@ let parsedAppBaseUrl;
 try{parsedAppBaseUrl=new URL(appBaseUrl);}catch{}
 const appBaseUrlValid=Boolean(parsedAppBaseUrl&&['http:','https:'].includes(parsedAppBaseUrl.protocol)&&!parsedAppBaseUrl.username&&!parsedAppBaseUrl.password);
 const smtpCredentialsValid=Boolean(smtpUser)===Boolean(smtpPassword);
-const smtpConfigured=Boolean(smtpHost&&smtpFrom&&appBaseUrlValid&&Number.isInteger(smtpPort)&&smtpPort>0&&smtpPort<=65535&&smtpCredentialsValid);
-if(smtpConfigured&&process.env.NODE_ENV==='production'&&parsedAppBaseUrl.protocol!=='https:')throw Error('APP_BASE_URL must use HTTPS in production');
+const smtpConfigured=Boolean(smtpHost&&smtpFrom&&Number.isInteger(smtpPort)&&smtpPort>0&&smtpPort<=65535&&smtpCredentialsValid);
+if(process.env.NODE_ENV==='production'&&appBaseUrlValid&&parsedAppBaseUrl.protocol!=='https:')throw Error('APP_BASE_URL must use HTTPS in production');
+const effectiveAppBaseUrl=appBaseUrlValid?appBaseUrl.replace(/\/+$/,''):(process.env.NODE_ENV==='production'?'':'http://localhost:5173');
 const resendApiKey=process.env.RESEND_API_KEY?.trim();
 const resendFrom=process.env.RESEND_FROM?.trim();
 const resendConfigured=Boolean(resendApiKey&&resendFrom);
@@ -73,6 +74,7 @@ route('post','/api/forgot-password',async(req,res)=>{
   const email=String(req.body.email||'').trim().toLowerCase();
   const genericMessage='If an account exists for this email, a password reset link will be sent.';
   if(!resetEmailConfigured&&process.env.NODE_ENV==='production')return fail(res,'Password reset email is not configured. Add RESEND_API_KEY and RESEND_FROM in the deployment environment.',503);
+  if(!appBaseUrlValid&&process.env.NODE_ENV==='production')return fail(res,'Password reset URL is not configured. Set APP_BASE_URL in the deployment environment.',503);
   if(!/^\S+@\S+\.\S+$/.test(email)||email.length>254)return res.json({message:genericMessage});
   const now=new Date();
   const reset=createPasswordResetToken(now.getTime());
@@ -82,7 +84,7 @@ route('post','/api/forgot-password',async(req,res)=>{
     {new:true},
   );
   if(!resetUser)return res.json({message:genericMessage});
-  const resetUrl=`${appBaseUrl.replace(/\/+$/,'')}/#reset-token=${reset.token}`;
+  const resetUrl=`${effectiveAppBaseUrl}/#reset-token=${reset.token}`;
   if(!resetEmailConfigured){
     return res.json({message:'Development reset link created. Open the link below to set a new password.',resetUrl});
   }

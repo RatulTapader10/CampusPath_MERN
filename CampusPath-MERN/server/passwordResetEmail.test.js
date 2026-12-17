@@ -20,7 +20,7 @@ test('sends password reset email through Resend over HTTPS', async () => {
   assert.equal(request.options.headers.Authorization, 'Bearer test-key');
   const message = JSON.parse(request.options.body);
   assert.equal(message.from, 'CampusPath <auth@example.com>');
-  assert.equal(message.to, 'student@example.com');
+  assert.deepEqual(message.to, ['student@example.com']);
   assert.match(message.text, /https:\/\/campuspath\.example\/#reset-token=token/);
   assert.match(message.html, /https:\/\/campuspath\.example\/#reset-token=token/);
 });
@@ -43,6 +43,22 @@ test('retains SMTP delivery when Resend is not configured', async () => {
   const send = createPasswordResetEmailSender({
     mailer: { sendMail: async (value) => { message = value; } },
     smtpFrom: 'auth@example.com',
+  });
+
+  await send('student@example.com', 'https://campuspath.example/#reset-token=token');
+
+  assert.equal(message.from, 'auth@example.com');
+  assert.equal(message.to, 'student@example.com');
+});
+
+test('falls back to SMTP when Resend delivery fails', async () => {
+  let message;
+  const send = createPasswordResetEmailSender({
+    resendApiKey: 'test-key',
+    resendFrom: 'CampusPath <auth@example.com>',
+    mailer: { sendMail: async (value) => { message = value; } },
+    smtpFrom: 'auth@example.com',
+    fetchImpl: async () => ({ ok: false, status: 401 }),
   });
 
   await send('student@example.com', 'https://campuspath.example/#reset-token=token');

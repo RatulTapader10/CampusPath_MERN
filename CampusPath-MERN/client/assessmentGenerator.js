@@ -7,6 +7,11 @@ const aptitudeQuestionBank = [
   { text: 'Five machines make five parts in five minutes. At the same rate, how long do 100 machines take to make 100 parts?', options: ['5 minutes', '20 minutes', '100 minutes', '500 minutes'], answer: 0 },
   { text: 'All analysts are graduates. Some graduates are designers. Which statement must be true?', options: ['All designers are analysts', 'Some analysts are designers', 'All analysts are graduates', 'No graduates are analysts'], answer: 2 },
   { text: 'A value increases from 80 to 100. What is the percentage increase?', options: ['20%', '25%', '30%', '40%'], answer: 1 },
+  { text: 'A hall has 240 attendees. If 35% are first-year students, how many first-year students are there?', options: ['72', '80', '84', '96'], answer: 2 },
+  { text: 'Five printers print 500 pages in 4 minutes. At the same rate, how many pages do 2 printers print in 4 minutes?', options: ['100', '150', '200', '250'], answer: 2 },
+  { text: 'A candidate scores 72 out of 90. What percentage is that?', options: ['75%', '80%', '85%', '90%'], answer: 1 },
+  { text: 'What number comes next in the sequence 5, 11, 23, 47?', options: ['79', '89', '95', '97'], answer: 2 },
+  { text: 'A bag contains 4 red and 6 blue counters. What is the probability of choosing a red counter?', options: ['2/5', '3/5', '2/3', '1/4'], answer: 0 },
 ];
 
 const interviewQuestionBank = {
@@ -59,6 +64,13 @@ function pickRandom(items, count, random = Math.random) {
 
 export function generateAptitudeQuestions(_jobTitle = '', random = Math.random) {
   return pickRandom(aptitudeQuestionBank, 5, random).map((question) => ({
+    ...question,
+    options: [...question.options],
+  }));
+}
+
+export function generateMockTestQuestions(_jobTitle = '', random = Math.random) {
+  return pickRandom(aptitudeQuestionBank, 10, random).map((question) => ({
     ...question,
     options: [...question.options],
   }));
