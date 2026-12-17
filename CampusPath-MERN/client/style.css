@@ -383,6 +383,7 @@ a { color: inherit; text-decoration: none; }
 .trend-chart-heading p { margin: 4px 0 0; color: #929cad; font-size: 8px; }
 .trend-chart-badge { flex: 0 0 auto; padding: 4px 7px; border-radius: 12px; color: #237a57; background: #eaf7f0; font-size: 7px; font-weight: 700; text-transform: uppercase; }
 .trend-chart-badge-preview { color: #89621e; background: #fff4dc; }
+
 .trend-legend { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 12px; }
 .trend-legend span { display: inline-flex; align-items: center; gap: 5px; color: #758197; font-size: 8px; }
 .trend-legend i { width: 7px; height: 7px; border-radius: 50%; }
